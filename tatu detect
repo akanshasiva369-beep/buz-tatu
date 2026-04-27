@@ -1,0 +1,893 @@
+import { useState, useRef, useCallback } from "react";
+
+const STYLES = `
+  @import url('https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Space+Mono:wght@400;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #0a0705;
+    --deep: #110e0a;
+    --parchment: #f2e8d5;
+    --aged: #d4c4a0;
+    --red: #8b1a1a;
+    --gold: #c9972a;
+    --smoke: #2a2420;
+    --fade: #4a3f35;
+  }
+
+  body { background: var(--ink); color: var(--parchment); font-family: 'Crimson Pro', serif; min-height: 100vh; }
+
+  .app {
+    min-height: 100vh;
+    background: var(--ink);
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Grain texture overlay */
+  .app::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.05'/%3E%3C/svg%3E");
+    opacity: 0.4;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 48px 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Header */
+  .header {
+    text-align: center;
+    margin-bottom: 56px;
+  }
+
+  .header-eyebrow {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.4em;
+    color: var(--gold);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    opacity: 0.8;
+  }
+
+  .header h1 {
+    font-family: 'UnifrakturMaguntia', cursive;
+    font-size: clamp(48px, 8vw, 96px);
+    color: var(--parchment);
+    line-height: 0.9;
+    letter-spacing: -1px;
+    text-shadow: 0 0 60px rgba(201,151,42,0.15), 2px 2px 0 rgba(139,26,26,0.3);
+  }
+
+  .header-sub {
+    font-size: 16px;
+    color: var(--aged);
+    margin-top: 16px;
+    font-style: italic;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 24px 0;
+    opacity: 0.4;
+  }
+  .divider::before, .divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+  .divider span {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--gold);
+    letter-spacing: 0.3em;
+  }
+
+  /* Upload Zone */
+  .upload-zone {
+    border: 1px solid var(--fade);
+    border-radius: 2px;
+    padding: 48px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    background: var(--deep);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, rgba(201,151,42,0.04) 0%, transparent 70%);
+    transition: opacity 0.3s;
+  }
+
+  /* Corner decorations */
+  .upload-zone::after {
+    content: '';
+    position: absolute;
+    top: 8px; left: 8px; right: 8px; bottom: 8px;
+    border: 1px solid rgba(201,151,42,0.1);
+    border-radius: 1px;
+    pointer-events: none;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--gold);
+    background: #15110d;
+  }
+
+  .upload-zone:hover::before {
+    opacity: 2;
+  }
+
+  .upload-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 20px;
+    opacity: 0.5;
+  }
+
+  .upload-zone h3 {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--aged);
+    margin-bottom: 8px;
+  }
+
+  .upload-zone p {
+    font-size: 14px;
+    color: var(--fade);
+    font-style: italic;
+  }
+
+  /* Preview */
+  .preview-wrap {
+    position: relative;
+    text-align: center;
+  }
+
+  .preview-img {
+    max-width: 100%;
+    max-height: 420px;
+    border: 1px solid var(--fade);
+    border-radius: 2px;
+    display: block;
+    margin: 0 auto;
+    filter: sepia(0.15) contrast(1.05);
+  }
+
+  .change-btn {
+    margin-top: 12px;
+    background: none;
+    border: 1px solid var(--fade);
+    color: var(--aged);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    padding: 8px 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .change-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  /* Keywords */
+  .section {
+    margin-top: 36px;
+  }
+
+  .section-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 12px;
+    opacity: 0.8;
+  }
+
+  .keyword-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .keyword-input {
+    flex: 1;
+    min-width: 200px;
+    background: var(--deep);
+    border: 1px solid var(--fade);
+    color: var(--parchment);
+    font-family: 'Crimson Pro', serif;
+    font-size: 16px;
+    padding: 12px 16px;
+    outline: none;
+    border-radius: 2px;
+    transition: border-color 0.2s;
+  }
+  .keyword-input:focus { border-color: var(--gold); }
+  .keyword-input::placeholder { color: var(--fade); font-style: italic; }
+
+  .add-btn {
+    background: none;
+    border: 1px solid var(--fade);
+    color: var(--aged);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    padding: 12px 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .add-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--smoke);
+    border: 1px solid var(--fade);
+    color: var(--aged);
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    padding: 6px 12px;
+    border-radius: 1px;
+  }
+
+  .tag-remove {
+    background: none;
+    border: none;
+    color: var(--fade);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0;
+    transition: color 0.2s;
+  }
+  .tag-remove:hover { color: var(--red); }
+
+  /* Analyze button */
+  .analyze-btn {
+    width: 100%;
+    margin-top: 36px;
+    padding: 18px;
+    background: var(--red);
+    border: none;
+    color: var(--parchment);
+    font-family: 'UnifrakturMaguntia', cursive;
+    font-size: 28px;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s;
+    text-shadow: 1px 1px 0 rgba(0,0,0,0.5);
+  }
+
+  .analyze-btn::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%; width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.05), transparent);
+    transition: left 0.4s;
+  }
+  .analyze-btn:hover::before { left: 100%; }
+  .analyze-btn:hover { background: #a01f1f; }
+  .analyze-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Loading */
+  .loading {
+    text-align: center;
+    padding: 56px 0;
+  }
+
+  .loading-runes {
+    font-family: 'UnifrakturMaguntia', cursive;
+    font-size: 40px;
+    color: var(--gold);
+    animation: pulse 1.5s ease-in-out infinite;
+    margin-bottom: 20px;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.3; transform: scale(0.97); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+
+  .loading p {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    color: var(--aged);
+    text-transform: uppercase;
+    opacity: 0.6;
+  }
+
+  /* Results */
+  .results {
+    animation: fadeIn 0.6s ease forwards;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Verdict */
+  .verdict-card {
+    border: 1px solid var(--fade);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 36px;
+  }
+
+  .verdict-header {
+    padding: 20px 28px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .verdict-header.original { background: linear-gradient(135deg, #0d1f0d, #0a1a0a); border-bottom: 1px solid #1a3a1a; }
+  .verdict-header.common { background: linear-gradient(135deg, #1a0d00, #150b00); border-bottom: 1px solid #3a2010; }
+  .verdict-header.mixed { background: linear-gradient(135deg, #1a1500, #120f00); border-bottom: 1px solid #3a3010; }
+
+  .verdict-badge {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    padding: 4px 12px;
+    border-radius: 1px;
+    white-space: nowrap;
+  }
+  .original .verdict-badge { background: rgba(40,160,40,0.15); border: 1px solid rgba(40,160,40,0.3); color: #5dc85d; }
+  .common .verdict-badge { background: rgba(200,40,40,0.15); border: 1px solid rgba(200,40,40,0.3); color: #e05555; }
+  .mixed .verdict-badge { background: rgba(200,160,40,0.15); border: 1px solid rgba(200,160,40,0.3); color: #d4a53a; }
+
+  .verdict-title {
+    font-family: 'Crimson Pro', serif;
+    font-size: 22px;
+    font-weight: 600;
+    flex: 1;
+  }
+
+  .score-ring {
+    width: 56px;
+    height: 56px;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .score-ring svg { transform: rotate(-90deg); }
+
+  .score-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .verdict-body {
+    padding: 24px 28px;
+    background: var(--deep);
+  }
+
+  .analysis-text {
+    font-size: 17px;
+    line-height: 1.7;
+    color: var(--aged);
+    font-weight: 300;
+  }
+
+  /* Style breakdown */
+  .style-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .style-item {
+    background: var(--smoke);
+    border: 1px solid var(--fade);
+    border-radius: 2px;
+    padding: 12px 14px;
+  }
+
+  .style-item-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--gold);
+    opacity: 0.7;
+    margin-bottom: 4px;
+  }
+
+  .style-item-val {
+    font-size: 15px;
+    color: var(--parchment);
+    font-weight: 600;
+  }
+
+  /* Suggestions */
+  .suggestions-card {
+    border: 1px solid var(--fade);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 24px;
+  }
+
+  .suggestions-head {
+    background: linear-gradient(135deg, var(--smoke), var(--deep));
+    border-bottom: 1px solid var(--fade);
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .suggestions-head h3 {
+    font-family: 'UnifrakturMaguntia', cursive;
+    font-size: 26px;
+    color: var(--gold);
+  }
+
+  .suggestions-body {
+    padding: 24px 28px;
+    background: var(--deep);
+  }
+
+  .suggestion-item {
+    display: flex;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid rgba(74,63,53,0.3);
+  }
+  .suggestion-item:last-child { border-bottom: none; }
+
+  .suggestion-num {
+    font-family: 'UnifrakturMaguntia', cursive;
+    font-size: 32px;
+    color: var(--red);
+    opacity: 0.5;
+    line-height: 1;
+    min-width: 28px;
+  }
+
+  .suggestion-content h4 {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--parchment);
+    margin-bottom: 4px;
+  }
+
+  .suggestion-content p {
+    font-size: 15px;
+    color: var(--aged);
+    line-height: 1.6;
+    font-weight: 300;
+    font-style: italic;
+  }
+
+  .keyword-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .keyword-pill {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    background: rgba(139,26,26,0.2);
+    border: 1px solid rgba(139,26,26,0.3);
+    color: #c06060;
+    border-radius: 1px;
+  }
+
+  /* Error */
+  .error-msg {
+    margin-top: 24px;
+    padding: 16px 20px;
+    background: rgba(139,26,26,0.1);
+    border: 1px solid rgba(139,26,26,0.3);
+    border-radius: 2px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: #e05555;
+    letter-spacing: 0.05em;
+  }
+
+  .reset-btn {
+    margin-top: 36px;
+    background: none;
+    border: 1px solid var(--fade);
+    color: var(--aged);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    padding: 12px 28px;
+    cursor: pointer;
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
+    transition: all 0.2s;
+  }
+  .reset-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  input[type="file"] { display: none; }
+`;
+
+export default function TattooChecker() {
+  const [image, setImage] = useState(null);
+  const [imageBase64, setImageBase64] = useState(null);
+  const [keywords, setKeywords] = useState([]);
+  const [kwInput, setKwInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [drag, setDrag] = useState(false);
+  const fileRef = useRef();
+
+  const handleFile = (file) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    const url = URL.createObjectURL(file);
+    setImage(url);
+    setResult(null);
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const base64 = e.target.result.split(",")[1];
+      setImageBase64(base64);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const onDrop = useCallback((e) => {
+    e.preventDefault();
+    setDrag(false);
+    handleFile(e.dataTransfer.files[0]);
+  }, []);
+
+  const addKeyword = () => {
+    const kw = kwInput.trim();
+    if (kw && !keywords.includes(kw)) {
+      setKeywords([...keywords, kw]);
+    }
+    setKwInput("");
+  };
+
+  const removeKeyword = (kw) => setKeywords(keywords.filter((k) => k !== kw));
+
+  const analyze = async () => {
+    if (!imageBase64) return;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    const kwText = keywords.length > 0
+      ? `\n\nThe artist also wants to incorporate these elements/keywords into customisation ideas: ${keywords.join(", ")}.`
+      : "";
+
+    const prompt = `You are an expert tattoo historian, artist, and originality analyst with encyclopedic knowledge of tattoo styles, motifs, and designs from around the world — including traditional American, Japanese Irezumi, blackwork, neo-traditional, tribal, fine-line, watercolor, geometric, and more.
+
+Analyze this tattoo design image and respond ONLY in JSON with this exact structure:
+{
+  "verdict": "original" | "common" | "mixed",
+  "originality_score": 0-100,
+  "verdict_title": "short punchy title for the verdict",
+  "analysis": "2-3 sentence analysis of whether this design is original, derivative, or a common archetype. Be honest and specific.",
+  "style": "primary tattoo style",
+  "motif": "primary motif or subject",
+  "placement_suggestion": "best body placement",
+  "common_elements": ["list", "of", "commonly", "seen", "elements"],
+  "unique_elements": ["list", "of", "elements", "that", "stand", "out"],
+  "suggestions": [
+    {
+      "title": "Customisation idea title",
+      "description": "1-2 sentences describing this specific customisation to make the design more original",
+      "keywords_used": ["any", "from", "artist", "keywords", "incorporated"]
+    }
+  ]
+}
+
+Provide exactly 4 suggestions. Make them creative, specific, and actionable for a tattoo artist. Each suggestion should genuinely transform or elevate the design.${kwText}
+
+Return ONLY valid JSON. No markdown, no preamble.`;
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image",
+                  source: { type: "base64", media_type: "image/jpeg", data: imageBase64 },
+                },
+                { type: "text", text: prompt },
+              ],
+            },
+          ],
+        }),
+      });
+
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      const clean = text.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(clean);
+      setResult(parsed);
+    } catch (e) {
+      setError("The ink ran dry — analysis failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reset = () => {
+    setImage(null);
+    setImageBase64(null);
+    setResult(null);
+    setError(null);
+    setKeywords([]);
+    setKwInput("");
+  };
+
+  const verdictClass = result
+    ? result.verdict === "original" ? "original" : result.verdict === "common" ? "common" : "mixed"
+    : "";
+
+  const scoreColor = result
+    ? result.originality_score >= 70 ? "#5dc85d"
+      : result.originality_score >= 40 ? "#d4a53a"
+      : "#e05555"
+    : "#5dc85d";
+
+  const circumference = 2 * Math.PI * 22;
+  const strokeDash = result ? circumference - (result.originality_score / 100) * circumference : circumference;
+
+  return (
+    <>
+      <style>{STYLES}</style>
+      <div className="app">
+        <div className="container">
+          {/* Header */}
+          <div className="header">
+            <p className="header-eyebrow">Tattoo Originality Engine</p>
+            <h1>Inkborn</h1>
+            <p className="header-sub">Upload your design — discover if it's truly yours</p>
+          </div>
+
+          {!result && !loading && (
+            <>
+              {/* Upload */}
+              {!image ? (
+                <div
+                  className={`upload-zone ${drag ? "drag-over" : ""}`}
+                  onClick={() => fileRef.current.click()}
+                  onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+                  onDragLeave={() => setDrag(false)}
+                  onDrop={onDrop}
+                >
+                  <svg className="upload-icon" viewBox="0 0 56 56" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="M28 38V18M20 26l8-8 8 8" strokeLinecap="round" strokeLinejoin="round"/>
+                    <rect x="8" y="8" width="40" height="40" rx="2"/>
+                    <path d="M8 42l10-10 8 8 6-6 14 14" strokeLinecap="round" strokeLinejoin="round" opacity="0.4"/>
+                  </svg>
+                  <h3>Drop your tattoo design</h3>
+                  <p>JPG, PNG, WEBP — click or drag to upload</p>
+                  <input ref={fileRef} type="file" accept="image/*" onChange={(e) => handleFile(e.target.files[0])} />
+                </div>
+              ) : (
+                <div className="preview-wrap">
+                  <img src={image} alt="Tattoo design" className="preview-img" />
+                  <button className="change-btn" onClick={() => fileRef.current.click()}>Change Image</button>
+                  <input ref={fileRef} type="file" accept="image/*" onChange={(e) => handleFile(e.target.files[0])} />
+                </div>
+              )}
+
+              {/* Keywords */}
+              {image && (
+                <div className="section">
+                  <p className="section-label">Customisation Keywords (optional)</p>
+                  <div className="keyword-row">
+                    <input
+                      className="keyword-input"
+                      placeholder="e.g. serpent, moon, geometric, watercolor..."
+                      value={kwInput}
+                      onChange={(e) => setKwInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && addKeyword()}
+                    />
+                    <button className="add-btn" onClick={addKeyword}>+ Add</button>
+                  </div>
+                  {keywords.length > 0 && (
+                    <div className="tags">
+                      {keywords.map((kw) => (
+                        <span key={kw} className="tag">
+                          {kw}
+                          <button className="tag-remove" onClick={() => removeKeyword(kw)}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Analyze */}
+              {image && (
+                <button className="analyze-btn" onClick={analyze} disabled={loading}>
+                  Read the Ink
+                </button>
+              )}
+            </>
+          )}
+
+          {/* Loading */}
+          {loading && (
+            <div className="loading">
+              <div className="loading-runes">᚛᚜</div>
+              <p>Consulting the archives of ink...</p>
+            </div>
+          )}
+
+          {/* Error */}
+          {error && <div className="error-msg">⚠ {error}</div>}
+
+          {/* Results */}
+          {result && (
+            <div className="results">
+              <div className="preview-wrap" style={{ marginBottom: 0 }}>
+                <img src={image} alt="Tattoo design" className="preview-img" style={{ maxHeight: 260 }} />
+              </div>
+
+              <div className={`verdict-card`}>
+                <div className={`verdict-header ${verdictClass}`}>
+                  <div>
+                    <span className="verdict-badge">
+                      {result.verdict === "original" ? "Highly Original" : result.verdict === "common" ? "Common Design" : "Mixed Originality"}
+                    </span>
+                    <div className="verdict-title" style={{ marginTop: 8 }}>{result.verdict_title}</div>
+                  </div>
+
+                  {/* Score ring */}
+                  <div className="score-ring" style={{ marginLeft: "auto" }}>
+                    <svg width="56" height="56" viewBox="0 0 56 56">
+                      <circle cx="28" cy="28" r="22" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="3"/>
+                      <circle
+                        cx="28" cy="28" r="22"
+                        fill="none"
+                        stroke={scoreColor}
+                        strokeWidth="3"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={strokeDash}
+                        strokeLinecap="round"
+                        style={{ transition: "stroke-dashoffset 1s ease", opacity: 0.8 }}
+                      />
+                    </svg>
+                    <div className="score-text" style={{ color: scoreColor }}>{result.originality_score}%</div>
+                  </div>
+                </div>
+
+                <div className="verdict-body">
+                  <p className="analysis-text">{result.analysis}</p>
+
+                  <div className="style-grid" style={{ marginTop: 24 }}>
+                    {[
+                      { label: "Style", val: result.style },
+                      { label: "Motif", val: result.motif },
+                      { label: "Placement", val: result.placement_suggestion },
+                    ].map((s) => (
+                      <div key={s.label} className="style-item">
+                        <div className="style-item-label">{s.label}</div>
+                        <div className="style-item-val">{s.val}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {result.unique_elements?.length > 0 && (
+                    <div style={{ marginTop: 20 }}>
+                      <p className="section-label">What makes it unique</p>
+                      <div className="tags">
+                        {result.unique_elements.map((el) => (
+                          <span key={el} className="tag" style={{ borderColor: "rgba(40,160,40,0.3)", color: "#5dc85d" }}>{el}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {result.common_elements?.length > 0 && (
+                    <div style={{ marginTop: 16 }}>
+                      <p className="section-label">Commonly seen elements</p>
+                      <div className="tags">
+                        {result.common_elements.map((el) => (
+                          <span key={el} className="tag">{el}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Suggestions */}
+              {result.suggestions?.length > 0 && (
+                <div className="suggestions-card">
+                  <div className="suggestions-head">
+                    <h3>Make It Yours</h3>
+                    <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: "0.3em", color: "var(--aged)", opacity: 0.6, textTransform: "uppercase" }}>
+                      {result.suggestions.length} ideas
+                    </span>
+                  </div>
+                  <div className="suggestions-body">
+                    {result.suggestions.map((s, i) => (
+                      <div key={i} className="suggestion-item">
+                        <div className="suggestion-num">{i + 1}</div>
+                        <div className="suggestion-content">
+                          <h4>{s.title}</h4>
+                          <p>{s.description}</p>
+                          {s.keywords_used?.length > 0 && (
+                            <div className="keyword-pills">
+                              {s.keywords_used.map((kw) => (
+                                <span key={kw} className="keyword-pill">{kw}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button className="reset-btn" onClick={reset}>← Analyse Another Design</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
